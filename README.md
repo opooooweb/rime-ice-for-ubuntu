@@ -1,0 +1,63 @@
+# rime-ice-local
+
+把[雾凇拼音](https://github.com/iDvel/rime-ice)打成一个可以直接安装的 deb，给 **Ubuntu 22.04 + fcitx5** 用。
+
+装上之后：
+
+- 雾凇拼音装进 Rime 共享目录 `/usr/share/rime-data`，并带有让它能在 Ubuntu 22.04 自带的 librime 1.7.3 上运行的兼容补丁（`apply-compat.py`）
+- 中英切换用 **Ctrl+Space** 或 **左 Shift**，全部在 Rime 里完成。fcitx5 的默认输入法列表只有 Rime，所以不会切到“键盘”
+- 切换提示和托盘图标显示 **中 / 繁 / 英**。托盘菜单标题显示当前状态（如“中文 · 雾凇拼音”），子菜单是方案列表；“选项”子菜单有繁体输出、英文标点、全角字符、Emoji 候选；“同步”改名为“备份词库”。这部分靠改过的 fcitx5-rime 插件实现，见 `fcitx5-rime/rime-ice-local.patch`
+- 中/英每个窗口各自记，用快捷键切换。托盘菜单里改的选项、以及方案（托盘菜单或 F4 选的）对所有窗口一起生效；方案会记住，新窗口、重新部署和重启后都保持
+- 开机自启 fcitx5，并设置好输入法环境变量
+
+## 安装
+
+从 [Releases](../../releases) 下载最新的 `rime-ice-local_*_amd64.deb`，然后：
+
+```
+sudo apt install ./rime-ice-local_*_amd64.deb
+```
+
+装完在托盘菜单里选“重新启动”fcitx5；第一次安装请注销并重新登录。
+
+- 只适用于 Ubuntu 22.04 amd64，依赖 `fcitx5-rime (= 5.0.11-1)`
+- 以前配置过 fcitx5 的用户，需要在 fcitx5 设置里删掉“键盘 - 英语(美国)”，只留 Rime
+- 卸载（`sudo apt remove rime-ice-local`）会恢复 fcitx5-rime 和 rime-prelude 的原版文件
+
+## 本地构建
+
+```
+sudo scripts/install-build-deps.sh   # 只需一次
+./build.sh                           # 产物在 dist/
+sudo apt install ./dist/install.deb
+tests/smoke.sh                       # 可选：在隔离的 fcitx5 里检查（需要 sudo scripts/install-test-deps.sh）
+scripts/ci-local.sh                  # 可选：在 Docker 的 Ubuntu 22.04 里跑一遍和 CI 相同的完整流程
+```
+
+## 发布
+
+GitHub Actions（`.github/workflows/ci.yml`）在 Ubuntu 22.04 容器里构建、安装、跑冒烟测试、再卸载检查。推送到 main 和 PR 都会跑，deb 保存为构建产物；推送 `v*` 标签时还会发布到 Releases。
+
+1. 改 `build.sh` 顶部的版本设置：
+   - 只改了打包内容：`REVISION` 加 1
+   - 升级雾凇：先审查新提交，再改 `RIME_ICE_SHA`，并把 `REVISION` 改回 1
+2. 提交并推送到 main，等 CI 通过
+3. 运行 `scripts/release.sh`：它会检查工作区和远端是否一致，打上 `v<雾凇提交日期>-<提交>-<修订号>` 标签并推送，Actions 随后发布
+
+版本号格式：`<雾凇提交日期>+git.<提交>-<修订号>`，例如 `2026.12.14+git.a324536-5`，对应标签 `v2026.12.14-a324536-5`。
+
+## 目录
+
+| 路径 | 作用 |
+|---|---|
+| `build.sh` | 打包脚本，版本设置在顶部 |
+| `apply-compat.py` | librime 1.7.3 兼容补丁 |
+| `apply-local.py` | 本地定制：Ctrl+Space 切换，英文模式名改成“英” |
+| `mkicons.py` | 生成托盘图标（中 / 繁 / 英） |
+| `fcitx5-rime/` | fcitx5-rime 5.0.11 上游发布包、补丁、编译脚本 |
+| `scripts/` | 安装依赖、本地跑 CI、发布 |
+| `tests/` | 安装检查、冒烟测试 |
+
+## 许可证
+
+雾凇拼音为 GPL-3.0，fcitx5-rime 为 LGPL-2.1-or-later。修改后的插件对应的源码（上游发布包加补丁）都在 `fcitx5-rime/`；deb 的 `/usr/share/doc/rime-ice-local/` 里带有两者的许可证。

@@ -1,0 +1,662 @@
+diff --git a/src/rimeengine.cpp b/src/rimeengine.cpp
+index fac4f53..f9ebda9 100644
+--- a/src/rimeengine.cpp
++++ b/src/rimeengine.cpp
+@@ -20,6 +20,7 @@
+ #include <fcitx/inputpanel.h>
+ #include <fcitx/userinterfacemanager.h>
+ #include <rime_api.h>
++#include <vector>
+ 
+ FCITX_DEFINE_LOG_CATEGORY(rime, "rime");
+ 
+@@ -50,66 +51,9 @@ parseAppOptions(rime_api_t *api, RimeConfig *config) {
+ }
+ } // namespace
+ 
+-class IMAction : public Action {
+-public:
+-    IMAction(RimeEngine *engine) : engine_(engine) {}
+-
+-    std::string shortText(InputContext *ic) const override {
+-        auto state = engine_->state(ic);
+-        RIME_STRUCT(RimeStatus, status);
+-        std::string result;
+-        if (state->getStatus(&status)) {
+-            if (status.is_disabled) {
+-                result = "\xe2\x8c\x9b";
+-            } else if (status.is_ascii_mode) {
+-                result = "A";
+-            } else if (status.schema_name && status.schema_name[0] != '.') {
+-                result = status.schema_name;
+-            } else {
+-                result = "中";
+-            }
+-            engine_->api()->free_status(&status);
+-        } else {
+-            result = "\xe2\x8c\x9b";
+-        }
+-        return result;
+-    }
+-
+-    std::string longText(InputContext *ic) const override {
+-        auto state = engine_->state(ic);
+-        std::string result;
+-        RIME_STRUCT(RimeStatus, status);
+-        if (state->getStatus(&status)) {
+-            if (status.schema_name) {
+-                result = status.schema_name;
+-            }
+-            engine_->api()->free_status(&status);
+-        }
+-        return result;
+-    }
+-
+-    std::string icon(InputContext *ic) const override {
+-        auto state = engine_->state(ic);
+-        RIME_STRUCT(RimeStatus, status);
+-        if (state->getStatus(&status)) {
+-            if (status.is_disabled) {
+-                return "fcitx-rime-disabled";
+-            }
+-        }
+-        return "fcitx-rime-im";
+-    }
+-
+-private:
+-    RimeEngine *engine_;
+-};
+-
+ RimeEngine::RimeEngine(Instance *instance)
+     : instance_(instance), api_(rime_get_api()),
+       factory_([this](InputContext &ic) { return new RimeState(this, ic); }) {
+-    imAction_ = std::make_unique<IMAction>(this);
+-    instance_->userInterfaceManager().registerAction("fcitx-rime-im",
+-                                                     imAction_.get());
+-    imAction_->setMenu(&schemaMenu_);
+     eventDispatcher_.attach(&instance_->eventLoop());
+     deployAction_.setIcon("fcitx-rime-deploy");
+     deployAction_.setShortText(_("Deploy"));
+@@ -124,7 +68,7 @@ RimeEngine::RimeEngine(Instance *instance)
+                                                      &deployAction_);
+ 
+     syncAction_.setIcon("fcitx-rime-sync");
+-    syncAction_.setShortText(_("Synchronize"));
++    syncAction_.setShortText("备份词库"); // [rime-ice-local] 原为“同步”
+ 
+     syncAction_.connect<SimpleAction::Activated>([this](InputContext *ic) {
+         sync();
+@@ -288,12 +232,7 @@ void RimeEngine::updateConfig() {
+     updateSchemaMenu();
+ }
+ void RimeEngine::activate(const InputMethodEntry &, InputContextEvent &event) {
+-    event.inputContext()->statusArea().addAction(StatusGroup::InputMethod,
+-                                                 imAction_.get());
+-    event.inputContext()->statusArea().addAction(StatusGroup::InputMethod,
+-                                                 &deployAction_);
+-    event.inputContext()->statusArea().addAction(StatusGroup::InputMethod,
+-                                                 &syncAction_);
++    refreshStatusArea(event.inputContext(), true); // [rime-ice-local]
+ }
+ void RimeEngine::deactivate(const InputMethodEntry &entry,
+                             InputContextEvent &event) {
+@@ -355,6 +294,9 @@ void RimeEngine::notify(const std::string &messageType,
+             message = _("Rime has encountered an error. "
+                         "See /tmp/rime.fcitx.ERROR for details.");
+         }
++    } else if (messageType == "schema") {
++        // [rime-ice-local] 值是“方案 id/方案名”
++        applySchemaEverywhere(messageValue.substr(0, messageValue.find('/')));
+     } else if (messageType == "option") {
+         icon = "fcitx-rime";
+         if (messageValue == "!full_shape") {
+@@ -381,7 +323,7 @@ void RimeEngine::notify(const std::string &messageType,
+         CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 1000000, 0,
+         [this](EventSourceTime *, uint64_t) {
+             if (auto *ic = instance_->lastFocusedInputContext()) {
+-                imAction_->update(ic);
++                updateAction(ic);
+                 ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+             }
+             return true;
+@@ -416,6 +358,8 @@ std::string RimeEngine::subModeIconImpl(const InputMethodEntry &,
+             result = "fcitx-rime-disable";
+         } else if (status.is_ascii_mode) {
+             result = "fcitx-rime-latin";
++        } else if (state->isTraditional()) {
++            result = "fcitx-rime-trad"; // [rime-ice-local]
+         } else {
+             result = "fcitx-rime";
+         }
+@@ -437,42 +381,252 @@ void RimeEngine::deploy() {
+ 
+ void RimeEngine::sync() { api_->sync_user_data(); }
+ 
++// [rime-ice-local] 读方案里每个开关的 states，按方案缓存；部署时清空
++const RimeSwitchLabels &RimeEngine::switchLabels(const std::string &schemaId) {
++    static const RimeSwitchLabels empty;
++    auto iter = switchLabels_.find(schemaId);
++    if (iter != switchLabels_.end()) {
++        return iter->second;
++    }
++    if (!api_ || schemaId.empty() || api_->is_maintenance_mode()) {
++        return empty;
++    }
++    RimeConfig config = {nullptr};
++    if (!api_->schema_open(schemaId.c_str(), &config)) {
++        return empty;
++    }
++    RimeSwitchLabels labels;
++    auto get = [this, &config](const std::string &path) {
++        const char *value = api_->config_get_cstring(&config, path.c_str());
++        return std::string(value ? value : "");
++    };
++    size_t size = api_->config_list_size(&config, "switches");
++    for (size_t i = 0; i < size; i++) {
++        auto base = "switches/@" + std::to_string(i);
++        auto name = get(base + "/name");
++        if (name.empty()) {
++            continue; // options: [...] 这种多选一的开关不处理
++        }
++        labels[name] = {get(base + "/states/@0"), get(base + "/states/@1")};
++    }
++    api_->config_close(&config);
++    return switchLabels_[schemaId] = std::move(labels);
++}
++
++std::string RimeEngine::switchLabel(const std::string &schemaId,
++                                    const std::string &option, bool on,
++                                    const std::string &fallback) {
++    const auto &labels = switchLabels(schemaId);
++    auto iter = labels.find(option);
++    if (iter == labels.end()) {
++        return fallback;
++    }
++    const auto &label = on ? iter->second.second : iter->second.first;
++    return label.empty() ? fallback : label;
++}
++
++// [rime-ice-local] 托盘菜单分不清用户指的是哪个窗口（点托盘时焦点已经离开），
++// 所以菜单里的选项和方案对所有窗口一起生效
++void RimeEngine::forEachState(const std::function<void(RimeState *)> &callback) {
++    instance_->inputContextManager().foreach([this, &callback](InputContext *ic) {
++        callback(state(ic));
++        return true;
++    });
++}
++
++// [rime-ice-local] 方案是全局的：记成“上次选的方案”（新窗口、重新部署、重启后都用它），
++// 并让所有已有窗口都换过去；各窗口的中/英保持不变。
++// 先记住再切换：切换中新建的会话也会发方案通知，那时大家已经一致，不会来回切。
++void RimeEngine::applySchemaEverywhere(const std::string &schemaId) {
++    if (!api_ || schemaId.empty() || schemaId[0] == '.' ||
++        api_->is_maintenance_mode()) {
++        return;
++    }
++    RimeConfig config = {nullptr};
++    if (api_->user_config_open("user", &config)) {
++        api_->config_set_string(&config, "var/previously_selected_schema",
++                                schemaId.c_str());
++        api_->config_close(&config);
++    }
++    forEachState([&schemaId](RimeState *rimeState) {
++        if (rimeState->currentSchemaId() == schemaId) {
++            return;
++        }
++        bool latin = rimeState->getOption("ascii_mode");
++        rimeState->selectSchema(schemaId);
++        if (latin) {
++            rimeState->setLatinMode(true);
++        }
++    });
++    refreshAllStatusAreas();
++}
++
++void RimeEngine::setOptionEverywhere(const std::string &option, bool value) {
++    forEachState([&option, value](RimeState *rimeState) {
++        rimeState->setOption(option, value);
++    });
++    refreshAllStatusAreas();
++}
++
++// [rime-ice-local] 这个窗口当前状态对应的那组菜单项，没有就建一组
++RimeMenuSet *RimeEngine::menuSetFor(InputContext *ic) {
++    if (!api_ || !factory_.registered()) {
++        return nullptr;
++    }
++    auto *rimeState = state(ic);
++    std::string title = "\xe2\x8c\x9b"; // 部署中
++    std::string schemaId;
++    RIME_STRUCT(RimeStatus, status);
++    if (rimeState->getStatus(&status)) {
++        if (!status.is_disabled) {
++            if (status.is_ascii_mode) {
++                title = "英文";
++            } else if (rimeState->isTraditional()) {
++                title = "繁体中文";
++            } else {
++                title = "中文";
++            }
++            if (status.schema_name && status.schema_name[0] != '.') {
++                title += " · ";
++                title += status.schema_name;
++            }
++            if (status.schema_id) {
++                schemaId = status.schema_id;
++            }
++        }
++        api_->free_status(&status);
++    }
++    std::vector<bool> options;
++    std::string key = title + "\n" + schemaId + "\n";
++    for (const auto &option : menuOptions_) {
++        options.push_back(rimeState->getOption(option.first));
++        key += options.back() ? '1' : '0';
++    }
++    auto &set = menuSets_[key];
++    if (!set) {
++        set = buildMenuSet(title, schemaId, options);
++    }
++    return set.get();
++}
++
++std::unique_ptr<RimeMenuSet>
++RimeEngine::buildMenuSet(const std::string &title, const std::string &schemaId,
++                         const std::vector<bool> &options) {
++    auto set = std::make_unique<RimeMenuSet>();
++    auto &ui = instance_->userInterfaceManager();
++    for (const auto &[id, name] : menuSchemas_) {
++        auto &item = set->items.emplace_back(name);
++        item.setFixedChecked(id == schemaId);
++        item.onActivated([this, id = id](InputContext *) {
++            applySchemaEverywhere(id);
++        });
++        ui.registerAction(&item);
++        set->schemaMenu.addAction(&item);
++    }
++    for (size_t i = 0; i < menuOptions_.size(); i++) {
++        auto &item = set->items.emplace_back(menuOptions_[i].second);
++        item.setFixedChecked(options[i]);
++        // 以这组菜单显示的状态为准取反，所有窗口设成同一个值
++        item.onActivated([this, option = menuOptions_[i].first,
++                          value = !options[i]](InputContext *) {
++            setOptionEverywhere(option, value);
++        });
++        ui.registerAction(&item);
++        set->optionMenu.addAction(&item);
++    }
++    set->header = std::make_unique<RimeMenuAction>(title, "fcitx-rime-im");
++    set->header->setMenu(&set->schemaMenu);
++    ui.registerAction(set->header.get());
++    menuHeaders_.insert(set->header.get());
++    if (!menuOptions_.empty()) {
++        set->optionHeader = std::make_unique<RimeMenuAction>("选项");
++        set->optionHeader->setMenu(&set->optionMenu);
++        ui.registerAction(set->optionHeader.get());
++        menuHeaders_.insert(set->optionHeader.get());
++    }
++    return set;
++}
++
++// [rime-ice-local] 让这个窗口的托盘菜单显示当前状态对应的那组菜单项。
++// force：刚切到 Rime（activate）时一定放上；否则只处理正在用 Rime 的窗口。
++void RimeEngine::refreshStatusArea(InputContext *ic, bool force) {
++    auto &area = ic->statusArea();
++    auto current = area.actions(StatusGroup::InputMethod);
++    bool ours = false;
++    for (auto *action : current) {
++        ours = ours || menuHeaders_.count(action);
++    }
++    if (!force && !ours) {
++        return;
++    }
++    auto *set = menuSetFor(ic);
++    std::vector<Action *> wanted;
++    if (set) {
++        wanted.push_back(set->header.get());
++        if (set->optionHeader) {
++            wanted.push_back(set->optionHeader.get());
++        }
++    }
++    wanted.push_back(&deployAction_);
++    wanted.push_back(&syncAction_);
++    if (!force && current == wanted) {
++        return;
++    }
++    area.clearGroup(StatusGroup::InputMethod);
++    for (auto *action : wanted) {
++        area.addAction(StatusGroup::InputMethod, action);
++    }
++    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
++}
++
++void RimeEngine::refreshAllStatusAreas() {
++    instance_->inputContextManager().foreach([this](InputContext *ic) {
++        refreshStatusArea(ic, false);
++        return true;
++    });
++}
++
++// [rime-ice-local] 部署后重读方案列表和选项；旧的菜单项作废但不释放
+ void RimeEngine::updateSchemaMenu() {
+     if (!api_) {
+         return;
+     }
++    switchLabels_.clear();
++    menuSchemas_.clear();
++    menuOptions_.clear();
++    for (auto &entry : menuSets_) {
++        retiredMenuSets_.push_back(std::move(entry.second));
++    }
++    menuSets_.clear();
+ 
+-    schemActions_.clear();
+     RimeSchemaList list;
+     list.size = 0;
+     if (api_->get_schema_list(&list)) {
+-        schemActions_.emplace_back();
+-
+-        schemActions_.back().setShortText(_("Latin Mode"));
+-        schemActions_.back().connect<SimpleAction::Activated>(
+-            [this](InputContext *ic) {
+-                auto state = ic->propertyFor(&factory_);
+-                state->setLatinMode(true);
+-                imAction_->update(ic);
+-            });
+-        instance_->userInterfaceManager().registerAction(&schemActions_.back());
+-        schemaMenu_.addAction(&schemActions_.back());
+         for (size_t i = 0; i < list.size; i++) {
+-            schemActions_.emplace_back();
+-            std::string schemaId = list.list[i].schema_id;
+-            auto &schemaAction = schemActions_.back();
+-            schemaAction.setShortText(list.list[i].name);
+-            schemaAction.connect<SimpleAction::Activated>(
+-                [this, schemaId](InputContext *ic) {
+-                    auto state = ic->propertyFor(&factory_);
+-                    state->selectSchema(schemaId);
+-                    imAction_->update(ic);
+-                });
+-            instance_->userInterfaceManager().registerAction(&schemaAction);
+-            schemaMenu_.addAction(&schemaAction);
++            menuSchemas_.emplace_back(list.list[i].schema_id,
++                                      list.list[i].name ? list.list[i].name
++                                                        : list.list[i].schema_id);
+         }
+         api_->free_schema_list(&list);
+     }
++
++    // 选项：列表里任一方案有这个开关才显示
++    static const std::pair<const char *, const char *> options[] = {
++        {"traditionalization", "繁体输出"},
++        {"ascii_punct", "英文标点"},
++        {"full_shape", "全角字符"},
++        {"emoji", "Emoji 候选"},
++    };
++    for (const auto &[option, text] : options) {
++        bool found = false;
++        for (const auto &schema : menuSchemas_) {
++            found = found || switchLabels(schema.first).count(option);
++        }
++        if (found) {
++            menuOptions_.emplace_back(option, text);
++        }
++    }
++    refreshAllStatusAreas();
+ }
+ 
+ } // namespace fcitx
+diff --git a/src/rimeengine.h b/src/rimeengine.h
+index 42bed76..3401625 100644
+--- a/src/rimeengine.h
++++ b/src/rimeengine.h
+@@ -22,7 +22,13 @@
+ #include <fcitx/inputmethodengine.h>
+ #include <fcitx/instance.h>
+ #include <fcitx/menu.h>
++#include <functional>
++#include <list>
+ #include <memory>
++#include <unordered_map>
++#include <unordered_set>
++#include <vector>
++#include <utility>
+ #include <rime_api.h>
+ 
+ namespace fcitx {
+@@ -51,6 +57,50 @@ FCITX_CONFIGURATION(
+ #endif
+ );
+ 
++// [rime-ice-local] 菜单项：文字、图标、是否选中在建好后就不再变。
++// GNOME 的托盘扩展按 id 缓存菜单项的文字和选中状态，之后不会再取（fcitx5 5.0.14 也不发更新信号），
++// 所以状态变了不能改菜单项，而是换成另一组菜单项（另一批 id），见 RimeMenuSet。
++class RimeMenuAction : public Action {
++public:
++    RimeMenuAction(std::string text, std::string icon = "")
++        : text_(std::move(text)), icon_(std::move(icon)) {}
++    void setFixedChecked(bool checked) {
++        setCheckable(true);
++        checked_ = checked;
++    }
++    void onActivated(std::function<void(InputContext *)> activated) {
++        activated_ = std::move(activated);
++    }
++    std::string shortText(InputContext *) const override { return text_; }
++    std::string icon(InputContext *) const override { return icon_; }
++    bool isChecked(InputContext *) const override { return checked_; }
++    void activate(InputContext *ic) override {
++        if (ic && activated_) {
++            activated_(ic);
++        }
++    }
++
++private:
++    std::string text_;
++    std::string icon_;
++    bool checked_ = false;
++    std::function<void(InputContext *)> activated_;
++};
++
++// [rime-ice-local] 一种菜单状态（标题、当前方案、各选项开关）对应的一组菜单项。
++// 建好后不释放：fcitx5 会把释放的 id 再分出去，旧 id 换了内容 GNOME 也看不到。
++struct RimeMenuSet {
++    Menu schemaMenu;
++    Menu optionMenu;
++    std::list<RimeMenuAction> items; // 子菜单里的方案和选项
++    std::unique_ptr<RimeMenuAction> header;       // “中文 · 雾凇拼音”
++    std::unique_ptr<RimeMenuAction> optionHeader; // “选项”
++};
++
++// [rime-ice-local] 方案 switches 里每个开关的 states: 名字 -> (关, 开)
++using RimeSwitchLabels =
++    std::unordered_map<std::string, std::pair<std::string, std::string>>;
++
+ class RimeEngine final : public InputMethodEngineV2 {
+ public:
+     RimeEngine(Instance *instance);
+@@ -67,10 +117,17 @@ public:
+     void save() override;
+     auto &factory() { return factory_; }
+ 
++    // 状态可能变了：换成对应的菜单项（只对正在用 Rime 的窗口）
+     void updateAction(InputContext *inputContext) {
+-        imAction_->update(inputContext);
++        refreshStatusArea(inputContext, false);
+     }
+ 
++    // [rime-ice-local] 读方案里开关的状态名（如 ascii_mode 的“中/英”）
++    const RimeSwitchLabels &switchLabels(const std::string &schemaId);
++    std::string switchLabel(const std::string &schemaId,
++                            const std::string &option, bool on,
++                            const std::string &fallback);
++
+     const Configuration *getConfig() const override { return &config_; }
+     void setConfig(const RawConfig &config) override {
+         config_.load(config, true);
+@@ -105,6 +162,15 @@ private:
+     void deploy();
+     void sync();
+     void updateSchemaMenu();
++    void forEachState(const std::function<void(RimeState *)> &callback);
++    void applySchemaEverywhere(const std::string &schemaId);
++    void setOptionEverywhere(const std::string &option, bool value);
++    RimeMenuSet *menuSetFor(InputContext *ic);
++    std::unique_ptr<RimeMenuSet> buildMenuSet(const std::string &title,
++                                              const std::string &schemaId,
++                                              const std::vector<bool> &options);
++    void refreshStatusArea(InputContext *ic, bool force);
++    void refreshAllStatusAreas();
+     void notify(const std::string &type, const std::string &value);
+ 
+     IconTheme theme_;
+@@ -114,7 +180,6 @@ private:
+     bool firstRun_ = true;
+     FactoryFor<RimeState> factory_;
+ 
+-    std::unique_ptr<Action> imAction_;
+     SimpleAction deployAction_;
+     SimpleAction syncAction_;
+ 
+@@ -124,8 +189,13 @@ private:
+ 
+     FCITX_ADDON_DEPENDENCY_LOADER(notifications, instance_->addonManager());
+ 
+-    std::list<SimpleAction> schemActions_;
+-    Menu schemaMenu_;
++    // [rime-ice-local] 菜单：方案列表、选项列表（部署后重读），每种状态一组菜单项
++    std::vector<std::pair<std::string, std::string>> menuSchemas_; // id, 名字
++    std::vector<std::pair<std::string, std::string>> menuOptions_; // 开关, 文字
++    std::unordered_map<std::string, std::unique_ptr<RimeMenuSet>> menuSets_;
++    std::vector<std::unique_ptr<RimeMenuSet>> retiredMenuSets_;
++    std::unordered_set<Action *> menuHeaders_; // 所有组的标题项，用来认出状态栏里是我们的
++    std::unordered_map<std::string, RimeSwitchLabels> switchLabels_;
+ #ifdef FCITX_RIME_LOAD_PLUGIN
+     std::unordered_map<std::string, Library> pluginPool_;
+ #endif
+diff --git a/src/rimestate.cpp b/src/rimestate.cpp
+index e0ed1d1..0a140b9 100644
+--- a/src/rimestate.cpp
++++ b/src/rimestate.cpp
+@@ -52,25 +52,37 @@ std::string RimeState::subMode() {
+         if (status.is_disabled) {
+             result = "\xe2\x8c\x9b";
+         } else if (status.is_ascii_mode) {
+-            result = _("Latin Mode");
++            result = "英文";
+         } else if (status.schema_name && status.schema_name[0] != '.') {
+             result = status.schema_name;
++            // [rime-ice-local] 带上繁体状态，切换简繁时也会弹出提示
++            if (isTraditional()) {
++                result += " · 繁体";
++            }
+         }
+         engine_->api()->free_status(&status);
+     }
+     return result;
+ }
+ 
++// [rime-ice-local] 切换提示用方案 switches 里的名字：
++// 英文 = ascii_mode 的“开”，繁体 = traditionalization 的“开”，否则 ascii_mode 的“关”
+ std::string RimeState::subModeLabel() {
+     std::string result;
+     RIME_STRUCT(RimeStatus, status);
+     if (getStatus(&status)) {
+-        if (status.is_disabled) {
+-            result = "";
+-        } else if (status.is_ascii_mode) {
+-            result = "A";
+-        } else if (status.schema_name && status.schema_name[0] != '.') {
+-            result = status.schema_name;
++        if (!status.is_disabled) {
++            std::string schemaId = status.schema_id ? status.schema_id : "";
++            if (status.is_ascii_mode) {
++                result = engine_->switchLabel(schemaId, "ascii_mode", true, "英");
++            } else if (isTraditional()) {
++                result = engine_->switchLabel(schemaId, "traditionalization",
++                                              true, "繁");
++            } else {
++                result =
++                    engine_->switchLabel(schemaId, "ascii_mode", false, "中");
++            }
++            // 紧凑提示只放一个字
+             if (!result.empty() &&
+                 utf8::lengthValidated(result) != utf8::INVALID_LENGTH) {
+                 result = result.substr(
+@@ -83,9 +95,47 @@ std::string RimeState::subModeLabel() {
+     return result;
+ }
+ 
++bool RimeState::ensureSession() {
++    auto api = engine_->api();
++    if (!api) {
++        return false;
++    }
++    if (!api->find_session(session_)) {
++        createSession();
++    }
++    return session_ != 0;
++}
++
++bool RimeState::getOption(const std::string &option) {
++    return ensureSession() &&
++           engine_->api()->get_option(session_, option.c_str());
++}
++
++void RimeState::setOption(const std::string &option, bool value) {
++    auto api = engine_->api();
++    if (!api || api->is_maintenance_mode() || !ensureSession()) {
++        return;
++    }
++    api->set_option(session_, option.c_str(), value);
++}
++
++bool RimeState::isTraditional() { return getOption("traditionalization"); }
++
++std::string RimeState::currentSchemaId() {
++    std::string result;
++    RIME_STRUCT(RimeStatus, status);
++    if (getStatus(&status)) {
++        if (status.schema_id) {
++            result = status.schema_id;
++        }
++        engine_->api()->free_status(&status);
++    }
++    return result;
++}
++
+ void RimeState::setLatinMode(bool latin) {
+     auto api = engine_->api();
+-    if (!api || api->is_maintenance_mode()) {
++    if (!api || api->is_maintenance_mode() || !ensureSession()) {
+         return;
+     }
+     api->set_option(session_, "ascii_mode", latin);
+@@ -93,7 +143,7 @@ void RimeState::setLatinMode(bool latin) {
+ 
+ void RimeState::selectSchema(const std::string &schema) {
+     auto api = engine_->api();
+-    if (!api || api->is_maintenance_mode()) {
++    if (!api || api->is_maintenance_mode() || !ensureSession()) {
+         return;
+     }
+     api->set_option(session_, "ascii_mode", false);
+diff --git a/src/rimestate.h b/src/rimestate.h
+index 07b1ef7..ac782d9 100644
+--- a/src/rimestate.h
++++ b/src/rimestate.h
+@@ -28,9 +28,15 @@ public:
+     std::string subModeLabel();
+     void setLatinMode(bool latin);
+     void selectSchema(const std::string &schemaId);
++    // [rime-ice-local]
++    bool isTraditional();
++    bool getOption(const std::string &option);
++    void setOption(const std::string &option, bool value);
++    std::string currentSchemaId();
+ 
+ private:
+     void createSession();
++    bool ensureSession();
+ 
+     std::string lastMode_;
+     RimeEngine *engine_;

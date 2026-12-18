@@ -1,0 +1,7 @@
+# 构建产物
+/dist/
+/dist-ci/
+*.deb
+# 雾凇源码由 build.sh 按固定提交自动获取
+/src/
+__pycache__/

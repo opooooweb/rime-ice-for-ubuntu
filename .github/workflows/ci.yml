@@ -1,0 +1,101 @@
+name: 构建和发布
+
+# 推送到 main、提 PR、手动运行：构建 + 安装检查 + 冒烟测试 + 卸载检查，deb 作为构建产物保存。
+# 推送 v* 标签（用 scripts/release.sh）：另外检查标签和版本号一致，并发布到 GitHub Releases。
+# 本机用 scripts/ci-local.sh 可以在 Docker 里跑同样的流程。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: 构建并测试（Ubuntu 22.04）
+    runs-on: ubuntu-latest
+    # 插件要和 Ubuntu 22.04 的 fcitx5 / librime 配套，所以在 22.04 容器里构建和测试
+    container: ubuntu:22.04
+    timeout-minutes: 30
+    steps:
+      - name: 安装 git（检出代码和获取雾凇需要）
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 安装编译依赖
+        run: scripts/install-build-deps.sh
+
+      - name: 打包
+        run: ./build.sh
+
+      - name: 检查标签和版本号一致
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          want=$(./build.sh --print-tag)
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::标签是 $GITHUB_REF_NAME，但 build.sh 的版本对应的标签是 $want"
+            exit 1
+          fi
+
+      - name: 安装 deb 并检查
+        run: tests/package-check.sh install
+
+      - name: 冒烟测试
+        run: |
+          scripts/install-test-deps.sh
+          tests/smoke.sh
+
+      - name: 卸载并检查原版文件已恢复
+        run: tests/package-check.sh remove
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb
+          path: |
+            dist/rime-ice-local_*.deb
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    name: 发布到 GitHub Releases
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deb
+          path: dist
+
+      - name: 创建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          deb=$(cd dist && ls rime-ice-local_*.deb)
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          {
+            echo "适用于 Ubuntu 22.04（amd64），需要 fcitx5-rime 5.0.11-1。"
+            echo
+            echo '```'
+            echo "wget $base/$deb $base/SHA256SUMS"
+            echo "sha256sum -c SHA256SUMS"
+            echo "sudo apt install ./$deb"
+            echo '```'
+            echo
+            echo "装完在托盘菜单里选“重新启动”fcitx5（首次安装请注销并重新登录）。"
+          } > notes.md
+          gh release create "$TAG" "dist/$deb" dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --notes-file notes.md
