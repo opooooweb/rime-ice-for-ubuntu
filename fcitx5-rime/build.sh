@@ -1,12 +1,13 @@
 #!/bin/bash
-# 编译打过 rime-ice-for-ubuntu 补丁的 fcitx5-rime 5.0.11，只产出 rime.so。
-# 用法: fcitx5-rime/build.sh <输出的 rime.so 路径> [许可证说明的输出路径]
+# 编译打过 rime-ice-for-ubuntu 补丁的 fcitx5-rime 5.0.11，产出 rime.so 和输入法配置 rime.conf。
+# 用法: fcitx5-rime/build.sh <输出的 rime.so 路径> <输出的 rime.conf 路径> [许可证说明的输出路径]
 # 需要的编译依赖见 scripts/install-build-deps.sh
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$1
-LICENSE_OUT=${2:-}
+CONF_OUT=$2
+LICENSE_OUT=${3:-}
 TARBALL=$HERE/fcitx5-rime-5.0.11.tar.xz
 SHA256=f00fd7d53bf22d7f14c66946dbd84f70d22334ad72198e2213e8f13447168cb4   # download.fcitx-im.org 官方发布包，与 Ubuntu 22.04 源码包内容一致
 
@@ -28,8 +29,10 @@ patch -d "$SRC" -p1 --quiet < "$HERE/rime-ice-for-ubuntu.patch"
 eval "$(DEB_BUILD_MAINT_OPTIONS=hardening=+all dpkg-buildflags --export=sh)"
 cmake -S "$SRC" -B "$WORK/build" -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DRIME_DATA_DIR=/usr/share/rime-data \
       -DCMAKE_INSTALL_LIBDIR="lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)" >/dev/null
-cmake --build "$WORK/build" --target rime -j"$(nproc)" >/dev/null
+# 全部编译：rime.conf（输入法配置，带各语言名字）也是编译时生成的
+cmake --build "$WORK/build" -j"$(nproc)" >/dev/null
 strip --strip-unneeded -o "$OUT" "$WORK/build/src/rime.so"
+install -m 644 "$WORK/build/src/rime.conf" "$CONF_OUT"
 if [ -n "$LICENSE_OUT" ]; then
     {
         echo "rime.so 由 fcitx5-rime 5.0.11 修改编译，许可证 LGPL-2.1-or-later。"

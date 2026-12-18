@@ -1,6 +1,6 @@
 #!/bin/bash
 # 把雾凇拼音（固定提交）+ librime 1.7.3 兼容补丁 + 托盘图标
-# + 改过显示的 fcitx5-rime 插件（fcitx5-rime/）打成一个 deb。
+# + 改过显示的 fcitx5-rime 插件（fcitx5-rime/）+ 修过的 fcitx5 托盘模块（fcitx5/）打成一个 deb。
 #
 # 用法: ./build.sh                 产物在 dist/：deb、SHA256SUMS、指向 deb 的 install.deb
 #       ./build.sh --print-version  只输出 deb 版本号
@@ -11,8 +11,9 @@ set -euo pipefail
 # ---- 版本设置：升级雾凇或改了打包内容时只改这里 ----
 RIME_ICE_REPO=https://github.com/iDvel/rime-ice.git
 RIME_ICE_SHA=a324536f15d62f0f46315c4ee93f58d01d294342   # 已审查的雾凇提交
-REVISION=8                            # 本项目的打包修订号；同一个雾凇提交每次发布 +1，换雾凇提交时回到 1
+REVISION=9                            # 本项目的打包修订号；同一个雾凇提交每次发布 +1，换雾凇提交时回到 1
 FCITX5_RIME_VERSION=5.0.11-1          # 插件只和这个版本的 fcitx5-rime 配套（Ubuntu 22.04）
+FCITX5_VERSION=5.0.14-1               # 托盘模块只和这个版本的 fcitx5-modules 配套
 # ---------------------------------------------------------
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -70,9 +71,14 @@ python3 -I "$HERE/apply-local.py" "$DATA"
 # 3. 托盘图标（方案 B）
 python3 -I "$HERE/mkicons.py" b "$ICONS" svg >/dev/null
 
-# 3a. fcitx5-rime 插件：切换提示和托盘菜单显示“中/繁/英”，见 fcitx5-rime/rime-ice-for-ubuntu.patch
-mkdir -p "$STAGE/usr/lib/$MULTIARCH/fcitx5"
-"$HERE/fcitx5-rime/build.sh" "$STAGE/usr/lib/$MULTIARCH/fcitx5/rime.so" "$DOC/fcitx5-rime.copyright"
+# 3a. fcitx5-rime 插件：切换提示和托盘菜单显示“中/繁/英”，见 fcitx5-rime/rime-ice-for-ubuntu.patch；
+#     rime.conf 只改了图标（菜单里用 symbolic 图标）
+mkdir -p "$STAGE/usr/lib/$MULTIARCH/fcitx5" "$STAGE/usr/share/fcitx5/inputmethod"
+"$HERE/fcitx5-rime/build.sh" "$STAGE/usr/lib/$MULTIARCH/fcitx5/rime.so" \
+    "$STAGE/usr/share/fcitx5/inputmethod/rime.conf" "$DOC/fcitx5-rime.copyright"
+
+# 3a2. fcitx5 托盘模块：每次启动用不同的托盘名字，重启后 GNOME 不会留下旧图标，见 fcitx5/notificationitem.patch
+"$HERE/fcitx5/build.sh" "$STAGE/usr/lib/$MULTIARCH/fcitx5/libnotificationitem.so" "$DOC/fcitx5.copyright"
 
 # 3b. 开机自启 + 输入法环境变量（干净机器上 fcitx5 包本身不提供这两样）
 #     用户自己的 ~/.config/autostart/org.fcitx.Fcitx5.desktop 同名，会覆盖这个，不会启动两次
@@ -115,9 +121,11 @@ EOF
 printf '%s\n' /etc/xdg/autostart/org.fcitx.Fcitx5.desktop /etc/xdg/fcitx5/profile > "$STAGE/DEBIAN/conffiles"
 
 # 4. 和其他包同名的文件用 dpkg-divert 让开：
-#    default.yaml 属于 rime-prelude；rime.so、48x48 和 scalable 图标属于 fcitx5-rime。
+#    default.yaml 属于 rime-prelude；rime.so、rime.conf、48x48 和 scalable 图标属于 fcitx5-rime；
+#    libnotificationitem.so 属于 fcitx5-modules。
 #    用固定规则而不是查本机 dpkg，这样在哪台机器上打包结果都一样。
-DIVERTS=(/usr/share/rime-data/default.yaml "/usr/lib/$MULTIARCH/fcitx5/rime.so")
+DIVERTS=(/usr/share/rime-data/default.yaml "/usr/lib/$MULTIARCH/fcitx5/rime.so"
+         /usr/share/fcitx5/inputmethod/rime.conf "/usr/lib/$MULTIARCH/fcitx5/libnotificationitem.so")
 for n in fcitx-rime fcitx-rime-im fcitx-rime-latin fcitx-rime-disable; do
     for p in "" org.fcitx.Fcitx5.; do
         DIVERTS+=("/usr/share/icons/hicolor/48x48/apps/$p$n.png"
@@ -172,7 +180,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Local Build <root@localhost>
 Installed-Size: $SIZE_KB
-Depends: fcitx5, fcitx5-rime (= $FCITX5_RIME_VERSION), librime-plugin-lua, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5
+Depends: fcitx5, fcitx5-modules (= $FCITX5_VERSION), fcitx5-rime (= $FCITX5_RIME_VERSION), librime-plugin-lua, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5
 Recommends: fcitx5-config-qt
 Conflicts: fcitx5-pinyin, fcitx5-chinese-addons, rime-ice-local
 Replaces: rime-ice-local
@@ -185,7 +193,9 @@ Description: 雾凇拼音 (rime-ice $COMMIT) for Ubuntu 22.04 librime 1.7.3
   - 白色描边“中/英”托盘图标
   - Ctrl+Space / 左 Shift 在 Rime 内切换中/英（fcitx5 默认只启用 Rime）
   - 改过显示的 fcitx5-rime $FCITX5_RIME_VERSION 插件：切换提示和托盘显示“中/繁/英”，
-    托盘菜单显示“中文 · 方案名”、选项子菜单（繁体输出等），“同步”改名“备份词库”
+    托盘菜单显示“中文 · 方案名”、选项子菜单（繁体输出等），“同步”改名“备份词库”，
+    菜单图标跟随菜单文字颜色（symbolic）
+  - 修过的 fcitx5 $FCITX5_VERSION 托盘模块：重启 fcitx5 后不会多出旧的托盘图标
  安装时会移除 fcitx5 自带拼音（含云拼音）。
 EOF
 

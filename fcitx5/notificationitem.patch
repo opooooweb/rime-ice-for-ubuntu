@@ -1,0 +1,28 @@
+diff --git a/src/modules/notificationitem/notificationitem.cpp b/src/modules/notificationitem/notificationitem.cpp
+index 78e5c40..b541616 100644
+--- a/src/modules/notificationitem/notificationitem.cpp
++++ b/src/modules/notificationitem/notificationitem.cpp
+@@ -7,7 +7,6 @@
+ 
+ #include "notificationitem.h"
+ #include <unistd.h>
+-#include <fmt/format.h>
+ #include "fcitx-utils/charutils.h"
+ #include "fcitx-utils/dbus/message.h"
+ #include "fcitx-utils/dbus/objectvtable.h"
+@@ -292,8 +291,13 @@ void NotificationItem::enable() {
+     menu_->releaseSlot();
+     privateBus_ = std::make_unique<dbus::Bus>(globalBus()->address());
+     privateBus_->attachEventLoop(&instance_->eventLoop());
+-    serviceName_ = fmt::format("org.fcitx.Fcitx5.StatusNotifierItem-{0}-{1}",
+-                               getpid(), ++index_);
++    // [rime-ice-for-ubuntu] 名字里加上启动时刻：fcitx5“重新启动”是在同一进程里 exec，
++    // pid 和计数都和上次一样，GNOME 的托盘扩展会把同名的新注册当成另一个，旧图标留着不删。
++    // 每次启动名字都不同，旧名字没人再用，扩展就会删掉旧图标。
++    static const uint64_t startTime = now(CLOCK_MONOTONIC);
++    serviceName_ = "org.fcitx.Fcitx5.StatusNotifierItem-" +
++                   std::to_string(getpid()) + "-" + std::to_string(++index_) +
++                   "-" + std::to_string(startTime);
+     if (!privateBus_->requestName(serviceName_,
+                                   Flags<dbus::RequestNameFlag>(0))) {
+         return;

@@ -77,3 +77,43 @@ def install_svg(style, out):
     print('svg ok')
 if __name__ == '__main__' and len(sys.argv) > 3 and sys.argv[3] == 'svg':
     install_svg(sys.argv[1], sys.argv[2])
+
+
+# 菜单用的 symbolic 图标（矢量）：GNOME 按菜单文字颜色给它上色，浅色菜单里是深色、悬停也看得清。
+# 托盘在深色顶栏上，仍用上面的白色图标。形状和方案 B 一样：圆角框 + 字。
+SYMBOLIC = {'fcitx-rime-symbolic': '中'}
+
+def symbolic_svg(ch):
+    from fontTools.ttLib import TTFont
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.boundsPen import BoundsPen
+    m, lw, r = S * 0.04, S * 0.075, S * 0.2      # 和 style_b 相同的边距、线宽、圆角
+    def rrect(x0, y0, x1, y1, rr):               # 圆角矩形路径
+        return (f'M{x0 + rr:.2f},{y0:.2f}H{x1 - rr:.2f}A{rr:.2f},{rr:.2f} 0 0 1 {x1:.2f},{y0 + rr:.2f}'
+                f'V{y1 - rr:.2f}A{rr:.2f},{rr:.2f} 0 0 1 {x1 - rr:.2f},{y1:.2f}'
+                f'H{x0 + rr:.2f}A{rr:.2f},{rr:.2f} 0 0 1 {x0:.2f},{y1 - rr:.2f}'
+                f'V{y0 + rr:.2f}A{rr:.2f},{rr:.2f} 0 0 1 {x0 + rr:.2f},{y0:.2f}Z')
+    ring = rrect(m, m, S - m, S - m, r) + rrect(m + lw, m + lw, S - m - lw, S - m - lw, r - lw)
+    font = TTFont(FONT, fontNumber=2)            # 2 = SC，和 font() 一致
+    glyphs = font.getGlyphSet()
+    name = font.getBestCmap()[ord(ch)]
+    pen, bounds = SVGPathPen(glyphs), BoundsPen(glyphs)
+    glyphs[name].draw(pen); glyphs[name].draw(bounds)
+    xmin, ymin, xmax, ymax = bounds.bounds
+    k = S * 0.62 / font['head'].unitsPerEm       # 和 style_b 一样的字号，按字形外框居中
+    tx, ty = S / 2 - (xmin + xmax) / 2 * k, S / 2 + (ymin + ymax) / 2 * k
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 {S} {S}">'
+            f'<path fill="#555555" fill-rule="evenodd" d="{ring}"/>'
+            f'<path fill="#555555" transform="translate({tx:.2f},{ty:.2f}) scale({k:.5f},{-k:.5f})" '
+            f'd="{pen.getCommands()}"/></svg>\n')
+
+def install_symbolic(out):
+    import os
+    dd = os.path.join(out, 'scalable', 'apps'); os.makedirs(dd, exist_ok=True)
+    for name, ch in SYMBOLIC.items():
+        svg = symbolic_svg(ch)
+        for n in (name, 'org.fcitx.Fcitx5.' + name):
+            open(os.path.join(dd, n + '.svg'), 'w').write(svg)
+    print('symbolic ok')
+if __name__ == '__main__' and len(sys.argv) > 3 and sys.argv[3] == 'svg':
+    install_symbolic(sys.argv[2])

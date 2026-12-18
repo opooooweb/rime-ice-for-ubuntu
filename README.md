@@ -7,6 +7,8 @@
 - 雾凇拼音装进 Rime 共享目录 `/usr/share/rime-data`，并带有让它能在 Ubuntu 22.04 自带的 librime 1.7.3 上运行的兼容补丁（`apply-compat.py`）
 - 中英切换用 **Ctrl+Space** 或 **左 Shift**，全部在 Rime 里完成。fcitx5 的默认输入法列表只有 Rime，所以不会切到“键盘”
 - 切换提示和托盘图标显示 **中 / 繁 / 英**。托盘菜单标题显示当前状态（如“中文 · 雾凇拼音”），子菜单是方案列表；“选项”子菜单有繁体输出、英文标点、全角字符、Emoji 候选；“同步”改名为“备份词库”。这部分靠改过的 fcitx5-rime 插件实现，见 `fcitx5-rime/rime-ice-for-ubuntu.patch`
+- 托盘菜单里的图标用 symbolic 图标，跟随菜单文字颜色（浅色菜单里是深色，悬停也看得清）
+- 修过的 fcitx5 托盘模块：fcitx5“重新启动”后 GNOME 顶栏不会多出旧的托盘图标（见 `fcitx5/notificationitem.patch`）
 - 中/英每个窗口各自记，用快捷键切换。托盘菜单里改的选项、以及方案（托盘菜单或 F4 选的）对所有窗口一起生效；方案会记住，新窗口、重新部署和重启后都保持
 - 开机自启 fcitx5，并设置好输入法环境变量
 
@@ -20,10 +22,10 @@ sudo apt install ./rime-ice-for-ubuntu_*_amd64.deb
 
 装完在托盘菜单里选“重新启动”fcitx5；第一次安装请注销并重新登录。
 
-- 只适用于 Ubuntu 22.04 amd64，依赖 `fcitx5-rime (= 5.0.11-1)`
+- 只适用于 Ubuntu 22.04 amd64，依赖 `fcitx5-rime (= 5.0.11-1)` 和 `fcitx5-modules (= 5.0.14-1)`
 - 以前配置过 fcitx5 的用户，需要在 fcitx5 设置里删掉“键盘 - 英语(美国)”，只留 Rime
 - 装过旧包名 `rime-ice-local` 的，先 `sudo apt remove rime-ice-local` 再安装（新包声明了替换旧包，但这条升级路径还没测过）
-- 卸载（`sudo apt remove rime-ice-for-ubuntu`）会恢复 fcitx5-rime 和 rime-prelude 的原版文件
+- 卸载（`sudo apt remove rime-ice-for-ubuntu`）会恢复 fcitx5-rime、fcitx5-modules 和 rime-prelude 的原版文件
 
 ## 本地构建
 
@@ -56,9 +58,10 @@ GitHub Actions（`.github/workflows/ci.yml`）在 Ubuntu 22.04 容器里构建�
 | `apply-local.py` | 本地定制：Ctrl+Space 切换，英文模式名改成“英” |
 | `mkicons.py` | 生成托盘图标（中 / 繁 / 英） |
 | `fcitx5-rime/` | fcitx5-rime 5.0.11 上游发布包、补丁、编译脚本 |
+| `fcitx5/` | fcitx5 5.0.14 上游发布包、托盘模块补丁、只编译托盘模块的脚本 |
 | `scripts/` | 安装依赖、本地跑 CI、发布 |
 | `tests/` | 安装检查、冒烟测试 |
 
 ## 许可证
 
-雾凇拼音为 GPL-3.0，fcitx5-rime 为 LGPL-2.1-or-later。修改后的插件对应的源码（上游发布包加补丁）都在 `fcitx5-rime/`；deb 的 `/usr/share/doc/rime-ice-for-ubuntu/` 里带有两者的许可证。
+雾凇拼音为 GPL-3.0，fcitx5-rime 和 fcitx5 为 LGPL-2.1-or-later。修改后的插件和托盘模块对应的源码（上游发布包加补丁）分别在 `fcitx5-rime/` 和 `fcitx5/`；deb 的 `/usr/share/doc/rime-ice-for-ubuntu/` 里带有它们的许可证。

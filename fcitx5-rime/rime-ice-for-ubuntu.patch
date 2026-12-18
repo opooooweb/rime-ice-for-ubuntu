@@ -1,5 +1,17 @@
+diff --git a/src/rime.conf.in b/src/rime.conf.in
+index 604cb06..9356501 100644
+--- a/src/rime.conf.in
++++ b/src/rime.conf.in
+@@ -1,6 +1,6 @@
+ [InputMethod]
+ Name=Rime
+-Icon=fcitx-rime
++Icon=fcitx-rime-symbolic
+ Label=ㄓ
+ LangCode=zh
+ Addon=rime
 diff --git a/src/rimeengine.cpp b/src/rimeengine.cpp
-index fac4f53..652421c 100644
+index fac4f53..600cc70 100644
 --- a/src/rimeengine.cpp
 +++ b/src/rimeengine.cpp
 @@ -20,6 +20,7 @@
@@ -128,7 +140,7 @@ index fac4f53..652421c 100644
          } else {
              result = "fcitx-rime";
          }
-@@ -437,42 +381,252 @@ void RimeEngine::deploy() {
+@@ -437,42 +381,253 @@ void RimeEngine::deploy() {
  
  void RimeEngine::sync() { api_->sync_user_data(); }
  
@@ -285,7 +297,8 @@ index fac4f53..652421c 100644
 +        ui.registerAction(&item);
 +        set->optionMenu.addAction(&item);
 +    }
-+    set->header = std::make_unique<RimeMenuAction>(title, "fcitx-rime-im");
++    // [rime-ice-for-ubuntu] 菜单里用 symbolic 图标：GNOME 按菜单文字颜色上色（浅色菜单里是深色）
++    set->header = std::make_unique<RimeMenuAction>(title, "fcitx-rime-symbolic");
 +    set->header->setMenu(&set->schemaMenu);
 +    ui.registerAction(set->header.get());
 +    menuHeaders_.insert(set->header.get());

@@ -3,7 +3,9 @@
 #   打字上屏、Lua 组件、Ctrl+Space / 左 Shift / Ctrl+Shift+4 切换、
 #   切换提示（中/繁/英）、托盘图标、托盘菜单的内容和点击，
 #   以及从菜单改选项/方案时所有窗口一起生效、各窗口的中/英互不影响，
-#   方案（菜单或 F4 选的）对新窗口、重新部署后也保持。
+#   方案（菜单或 F4 选的）对新窗口、重新部署后也保持；
+#   菜单图标用 symbolic（跟随菜单文字颜色）；重启 fcitx5 后托盘用新名字、旧名字没人占用
+#  （GNOME 的托盘扩展才会删掉旧图标，不会越重启越多）。
 import datetime, sys, time
 import dbus, dbus.mainloop.glib
 from gi.repository import GLib
@@ -157,6 +159,14 @@ class Tray:
         for child in node[2]:
             out += self._items(child, label if nid else '')
         return out
+
+    def icon_of(self, label):
+        """按标题找菜单项，返回它的图标名（来自缓存的属性）"""
+        self.show()
+        for _, l, _, nid in self._items():
+            if l == label:
+                return str(self.props.get(nid, {}).get('icon-name', ''))
+        return None
 
     def _event(self, m, nid, what):
         m.Event(nid, what, dbus.Int32(0, variant_level=1), dbus.UInt32(0))
@@ -348,6 +358,26 @@ expect('窗口 A → 菜单标题', title, '中文 · 雾凇拼音')
 focus(win_b)
 expect('窗口 B 也跟着换回雾凇拼音', title, '中文 · 雾凇拼音')
 check('窗口 B 打 nihao', typed('nihao'), '你好')
+
+# ---- 菜单图标：symbolic，GNOME 按菜单文字颜色上色 ----
+im_label = next((l for p, l, _, _ in menu_items() if not p and l in ('中州韻', '中州韵', 'Rime')), None)
+check('菜单：输入法“%s”的图标' % im_label, tray.icon_of(im_label), 'fcitx-rime-symbolic')
+check('菜单：标题项的图标', tray.icon_of(title()), 'fcitx-rime-symbolic')
+
+# ---- 重启 fcitx5（和托盘里“重新启动”一样，在同一进程里 exec）----
+old_sni = open(SNI_FILE).read().strip()
+ctl = dbus.Interface(bus.get_object(F, '/controller'), 'org.fcitx.Fcitx.Controller1')
+ctl.Restart()
+new_sni = wait_for(lambda: (lambda n: n if n and n != old_sni else None)(open(SNI_FILE).read().strip()), 30)
+check('重启后托盘换了新名字', bool(new_sni), True)
+check('重启后旧托盘名字没人占用（GNOME 会删掉旧图标）', bus.name_has_owner(old_sni), False)
+# 重启后原来的输入窗口都没了，没有窗口时托盘显示键盘图标是正常的；开一个新窗口再看
+wait_for(lambda: bus.name_has_owner(F), 20)
+im = dbus.Interface(bus.get_object(F, '/org/freedesktop/portal/inputmethod'),
+                    'org.fcitx.Fcitx.InputMethod1')
+cur = Window('smoke-after-restart')
+cur.ic.FocusIn()
+check('重启后新窗口的托盘图标', wait_for(lambda: icon() == 'fcitx-rime' and icon(), 60), 'fcitx-rime')
 
 print()
 if failures:
