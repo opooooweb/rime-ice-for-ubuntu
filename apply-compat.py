@@ -38,7 +38,7 @@ for name in sorted(modules):
 lunar = root / 'lua' / 'lunar.lua'
 old = "    env.db = ReverseDb( 'lua/lunar.db' )\n"
 new = (
-    "    -- [rime-ice-local] librime 1.7.3 的 ReverseDb 总在路径前拼上用户目录；\n"
+    "    -- [rime-ice-for-ubuntu] librime 1.7.3 的 ReverseDb 总在路径前拼上用户目录；\n"
     "    -- 用户目录没有 lunar.db 时，用 ../ 退回根目录再进入共享目录\n"
     "    local db_path = 'lua/lunar.db'\n"
     "    local fh = io.open( rime_api:get_user_data_dir() .. '/' .. db_path, 'rb' )\n"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编译打过 rime-ice-local 补丁的 fcitx5-rime 5.0.11，只产出 rime.so。
+# 编译打过 rime-ice-for-ubuntu 补丁的 fcitx5-rime 5.0.11，只产出 rime.so。
 # 用法: fcitx5-rime/build.sh <输出的 rime.so 路径> [许可证说明的输出路径]
 # 需要的编译依赖见 scripts/install-build-deps.sh
 set -euo pipefail
@@ -22,7 +22,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 tar -xf "$TARBALL" -C "$WORK"
 SRC=$WORK/fcitx5-rime-5.0.11
-patch -d "$SRC" -p1 --quiet < "$HERE/rime-ice-local.patch"
+patch -d "$SRC" -p1 --quiet < "$HERE/rime-ice-for-ubuntu.patch"
 
 # 和 Ubuntu 打包时一样的编译选项（dh + hardening=+all）
 eval "$(DEB_BUILD_MAINT_OPTIONS=hardening=+all dpkg-buildflags --export=sh)"
@@ -33,7 +33,7 @@ strip --strip-unneeded -o "$OUT" "$WORK/build/src/rime.so"
 if [ -n "$LICENSE_OUT" ]; then
     {
         echo "rime.so 由 fcitx5-rime 5.0.11 修改编译，许可证 LGPL-2.1-or-later。"
-        echo "源码：上游发布包 fcitx5-rime-5.0.11.tar.xz 加补丁 rime-ice-local.patch（随本项目分发）。"
+        echo "源码：上游发布包 fcitx5-rime-5.0.11.tar.xz 加补丁 rime-ice-for-ubuntu.patch（随本项目分发）。"
         echo
         cat "$SRC/LICENSES/LGPL-2.1-or-later.txt"
     } > "$LICENSE_OUT"

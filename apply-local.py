@@ -18,7 +18,7 @@ i = text.find(anchor, text.index(head))
 if i < 0 or text.find('\n\n\n', text.index(head)) < i:
     sys.exit('default.yaml 的 key_binder/bindings 和预期不一致（雾凇可能已更新，需要重新检查）')
 i += len(anchor)
-add = ('    # [rime-ice-local] Ctrl+Space 切换中/英\n'
+add = ('    # [rime-ice-for-ubuntu] Ctrl+Space 切换中/英\n'
        '    - { when: always, accept: Control+space, toggle: ascii_mode }\n')
 p.write_text(text[:i] + add + text[i:], encoding='utf-8')
 print('default.yaml: 已加入 Ctrl+Space 切换中/英')

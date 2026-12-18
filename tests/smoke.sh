@@ -1,5 +1,5 @@
 #!/bin/bash
-# 冒烟测试：检查已安装的 rime-ice-local 在一个“新用户”身上是否正常。
+# 冒烟测试：检查已安装的 rime-ice-for-ubuntu 在一个“新用户”身上是否正常。
 # 在隔离的 D-Bus 会话里另起一个 fcitx5（临时的配置和数据目录，没有 ~/.config/fcitx5/profile，
 # 所以用的是包里的 /etc/xdg/fcitx5/profile），不碰正在运行的 fcitx5 和你自己的配置。
 #

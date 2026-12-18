@@ -62,7 +62,7 @@ jobs:
         with:
           name: deb
           path: |
-            dist/rime-ice-local_*.deb
+            dist/rime-ice-for-ubuntu_*.deb
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -84,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          deb=$(cd dist && ls rime-ice-local_*.deb)
+          deb=$(cd dist && ls rime-ice-for-ubuntu_*.deb)
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           {
             echo "适用于 Ubuntu 22.04（amd64），需要 fcitx5-rime 5.0.11-1。"

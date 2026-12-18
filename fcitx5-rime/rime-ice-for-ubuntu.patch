@@ -1,5 +1,5 @@
 diff --git a/src/rimeengine.cpp b/src/rimeengine.cpp
-index fac4f53..f9ebda9 100644
+index fac4f53..652421c 100644
 --- a/src/rimeengine.cpp
 +++ b/src/rimeengine.cpp
 @@ -20,6 +20,7 @@
@@ -82,7 +82,7 @@ index fac4f53..f9ebda9 100644
  
      syncAction_.setIcon("fcitx-rime-sync");
 -    syncAction_.setShortText(_("Synchronize"));
-+    syncAction_.setShortText("备份词库"); // [rime-ice-local] 原为“同步”
++    syncAction_.setShortText("备份词库"); // [rime-ice-for-ubuntu] 原为“同步”
  
      syncAction_.connect<SimpleAction::Activated>([this](InputContext *ic) {
          sync();
@@ -96,7 +96,7 @@ index fac4f53..f9ebda9 100644
 -                                                 &deployAction_);
 -    event.inputContext()->statusArea().addAction(StatusGroup::InputMethod,
 -                                                 &syncAction_);
-+    refreshStatusArea(event.inputContext(), true); // [rime-ice-local]
++    refreshStatusArea(event.inputContext(), true); // [rime-ice-for-ubuntu]
  }
  void RimeEngine::deactivate(const InputMethodEntry &entry,
                              InputContextEvent &event) {
@@ -105,7 +105,7 @@ index fac4f53..f9ebda9 100644
                          "See /tmp/rime.fcitx.ERROR for details.");
          }
 +    } else if (messageType == "schema") {
-+        // [rime-ice-local] 值是“方案 id/方案名”
++        // [rime-ice-for-ubuntu] 值是“方案 id/方案名”
 +        applySchemaEverywhere(messageValue.substr(0, messageValue.find('/')));
      } else if (messageType == "option") {
          icon = "fcitx-rime";
@@ -124,7 +124,7 @@ index fac4f53..f9ebda9 100644
          } else if (status.is_ascii_mode) {
              result = "fcitx-rime-latin";
 +        } else if (state->isTraditional()) {
-+            result = "fcitx-rime-trad"; // [rime-ice-local]
++            result = "fcitx-rime-trad"; // [rime-ice-for-ubuntu]
          } else {
              result = "fcitx-rime";
          }
@@ -132,7 +132,7 @@ index fac4f53..f9ebda9 100644
  
  void RimeEngine::sync() { api_->sync_user_data(); }
  
-+// [rime-ice-local] 读方案里每个开关的 states，按方案缓存；部署时清空
++// [rime-ice-for-ubuntu] 读方案里每个开关的 states，按方案缓存；部署时清空
 +const RimeSwitchLabels &RimeEngine::switchLabels(const std::string &schemaId) {
 +    static const RimeSwitchLabels empty;
 +    auto iter = switchLabels_.find(schemaId);
@@ -176,7 +176,7 @@ index fac4f53..f9ebda9 100644
 +    return label.empty() ? fallback : label;
 +}
 +
-+// [rime-ice-local] 托盘菜单分不清用户指的是哪个窗口（点托盘时焦点已经离开），
++// [rime-ice-for-ubuntu] 托盘菜单分不清用户指的是哪个窗口（点托盘时焦点已经离开），
 +// 所以菜单里的选项和方案对所有窗口一起生效
 +void RimeEngine::forEachState(const std::function<void(RimeState *)> &callback) {
 +    instance_->inputContextManager().foreach([this, &callback](InputContext *ic) {
@@ -185,7 +185,7 @@ index fac4f53..f9ebda9 100644
 +    });
 +}
 +
-+// [rime-ice-local] 方案是全局的：记成“上次选的方案”（新窗口、重新部署、重启后都用它），
++// [rime-ice-for-ubuntu] 方案是全局的：记成“上次选的方案”（新窗口、重新部署、重启后都用它），
 +// 并让所有已有窗口都换过去；各窗口的中/英保持不变。
 +// 先记住再切换：切换中新建的会话也会发方案通知，那时大家已经一致，不会来回切。
 +void RimeEngine::applySchemaEverywhere(const std::string &schemaId) {
@@ -219,7 +219,7 @@ index fac4f53..f9ebda9 100644
 +    refreshAllStatusAreas();
 +}
 +
-+// [rime-ice-local] 这个窗口当前状态对应的那组菜单项，没有就建一组
++// [rime-ice-for-ubuntu] 这个窗口当前状态对应的那组菜单项，没有就建一组
 +RimeMenuSet *RimeEngine::menuSetFor(InputContext *ic) {
 +    if (!api_ || !factory_.registered()) {
 +        return nullptr;
@@ -298,7 +298,7 @@ index fac4f53..f9ebda9 100644
 +    return set;
 +}
 +
-+// [rime-ice-local] 让这个窗口的托盘菜单显示当前状态对应的那组菜单项。
++// [rime-ice-for-ubuntu] 让这个窗口的托盘菜单显示当前状态对应的那组菜单项。
 +// force：刚切到 Rime（activate）时一定放上；否则只处理正在用 Rime 的窗口。
 +void RimeEngine::refreshStatusArea(InputContext *ic, bool force) {
 +    auto &area = ic->statusArea();
@@ -337,7 +337,7 @@ index fac4f53..f9ebda9 100644
 +    });
 +}
 +
-+// [rime-ice-local] 部署后重读方案列表和选项；旧的菜单项作废但不释放
++// [rime-ice-for-ubuntu] 部署后重读方案列表和选项；旧的菜单项作废但不释放
  void RimeEngine::updateSchemaMenu() {
      if (!api_) {
          return;
@@ -406,7 +406,7 @@ index fac4f53..f9ebda9 100644
  
  } // namespace fcitx
 diff --git a/src/rimeengine.h b/src/rimeengine.h
-index 42bed76..3401625 100644
+index 42bed76..2e2bfa6 100644
 --- a/src/rimeengine.h
 +++ b/src/rimeengine.h
 @@ -22,7 +22,13 @@
@@ -427,7 +427,7 @@ index 42bed76..3401625 100644
  #endif
  );
  
-+// [rime-ice-local] 菜单项：文字、图标、是否选中在建好后就不再变。
++// [rime-ice-for-ubuntu] 菜单项：文字、图标、是否选中在建好后就不再变。
 +// GNOME 的托盘扩展按 id 缓存菜单项的文字和选中状态，之后不会再取（fcitx5 5.0.14 也不发更新信号），
 +// 所以状态变了不能改菜单项，而是换成另一组菜单项（另一批 id），见 RimeMenuSet。
 +class RimeMenuAction : public Action {
@@ -457,7 +457,7 @@ index 42bed76..3401625 100644
 +    std::function<void(InputContext *)> activated_;
 +};
 +
-+// [rime-ice-local] 一种菜单状态（标题、当前方案、各选项开关）对应的一组菜单项。
++// [rime-ice-for-ubuntu] 一种菜单状态（标题、当前方案、各选项开关）对应的一组菜单项。
 +// 建好后不释放：fcitx5 会把释放的 id 再分出去，旧 id 换了内容 GNOME 也看不到。
 +struct RimeMenuSet {
 +    Menu schemaMenu;
@@ -467,7 +467,7 @@ index 42bed76..3401625 100644
 +    std::unique_ptr<RimeMenuAction> optionHeader; // “选项”
 +};
 +
-+// [rime-ice-local] 方案 switches 里每个开关的 states: 名字 -> (关, 开)
++// [rime-ice-for-ubuntu] 方案 switches 里每个开关的 states: 名字 -> (关, 开)
 +using RimeSwitchLabels =
 +    std::unordered_map<std::string, std::pair<std::string, std::string>>;
 +
@@ -484,7 +484,7 @@ index 42bed76..3401625 100644
 +        refreshStatusArea(inputContext, false);
      }
  
-+    // [rime-ice-local] 读方案里开关的状态名（如 ascii_mode 的“中/英”）
++    // [rime-ice-for-ubuntu] 读方案里开关的状态名（如 ascii_mode 的“中/英”）
 +    const RimeSwitchLabels &switchLabels(const std::string &schemaId);
 +    std::string switchLabel(const std::string &schemaId,
 +                            const std::string &option, bool on,
@@ -523,7 +523,7 @@ index 42bed76..3401625 100644
  
 -    std::list<SimpleAction> schemActions_;
 -    Menu schemaMenu_;
-+    // [rime-ice-local] 菜单：方案列表、选项列表（部署后重读），每种状态一组菜单项
++    // [rime-ice-for-ubuntu] 菜单：方案列表、选项列表（部署后重读），每种状态一组菜单项
 +    std::vector<std::pair<std::string, std::string>> menuSchemas_; // id, 名字
 +    std::vector<std::pair<std::string, std::string>> menuOptions_; // 开关, 文字
 +    std::unordered_map<std::string, std::unique_ptr<RimeMenuSet>> menuSets_;
@@ -534,7 +534,7 @@ index 42bed76..3401625 100644
      std::unordered_map<std::string, Library> pluginPool_;
  #endif
 diff --git a/src/rimestate.cpp b/src/rimestate.cpp
-index e0ed1d1..0a140b9 100644
+index e0ed1d1..9d489a7 100644
 --- a/src/rimestate.cpp
 +++ b/src/rimestate.cpp
 @@ -52,25 +52,37 @@ std::string RimeState::subMode() {
@@ -545,7 +545,7 @@ index e0ed1d1..0a140b9 100644
 +            result = "英文";
          } else if (status.schema_name && status.schema_name[0] != '.') {
              result = status.schema_name;
-+            // [rime-ice-local] 带上繁体状态，切换简繁时也会弹出提示
++            // [rime-ice-for-ubuntu] 带上繁体状态，切换简繁时也会弹出提示
 +            if (isTraditional()) {
 +                result += " · 繁体";
 +            }
@@ -555,7 +555,7 @@ index e0ed1d1..0a140b9 100644
      return result;
  }
  
-+// [rime-ice-local] 切换提示用方案 switches 里的名字：
++// [rime-ice-for-ubuntu] 切换提示用方案 switches 里的名字：
 +// 英文 = ascii_mode 的“开”，繁体 = traditionalization 的“开”，否则 ascii_mode 的“关”
  std::string RimeState::subModeLabel() {
      std::string result;
@@ -641,14 +641,14 @@ index e0ed1d1..0a140b9 100644
      }
      api->set_option(session_, "ascii_mode", false);
 diff --git a/src/rimestate.h b/src/rimestate.h
-index 07b1ef7..ac782d9 100644
+index 07b1ef7..628e4f0 100644
 --- a/src/rimestate.h
 +++ b/src/rimestate.h
 @@ -28,9 +28,15 @@ public:
      std::string subModeLabel();
      void setLatinMode(bool latin);
      void selectSchema(const std::string &schemaId);
-+    // [rime-ice-local]
++    // [rime-ice-for-ubuntu]
 +    bool isTraditional();
 +    bool getOption(const std::string &option);
 +    void setOption(const std::string &option, bool value);

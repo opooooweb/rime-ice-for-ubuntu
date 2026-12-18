@@ -17,16 +17,16 @@ verify() {  # dpkg --verify 有问题时只打印，这里把输出当作失败
 case "${1:-}" in
 install)
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q ./dist/install.deb
-    verify rime-ice-local
-    n=$(dpkg-divert --list | grep -c rime-ice-local || true)
+    verify rime-ice-for-ubuntu
+    n=$(dpkg-divert --list | grep -c rime-ice-for-ubuntu || true)
     [ "$n" = 18 ] || { echo "✗ dpkg-divert 数量 $n（应为 18）"; exit 1; }
     echo "✓ dpkg-divert 18 个"
     [ -f "$LIB/rime.so.rime-ice-orig" ] || { echo "✗ 原版 rime.so 没有保存"; exit 1; }
     echo "✓ 原版 rime.so 已保存为 rime.so.rime-ice-orig"
     ;;
 remove)
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y -q rime-ice-local
-    if dpkg-divert --list | grep rime-ice-local; then echo "✗ 卸载后还有 dpkg-divert"; exit 1; fi
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y -q rime-ice-for-ubuntu
+    if dpkg-divert --list | grep rime-ice-for-ubuntu; then echo "✗ 卸载后还有 dpkg-divert"; exit 1; fi
     echo "✓ dpkg-divert 已全部移除"
     [ ! -e "$LIB/rime.so.rime-ice-orig" ] || { echo "✗ 还留着 rime.so.rime-ice-orig"; exit 1; }
     verify fcitx5-rime rime-prelude

@@ -21,6 +21,6 @@ fi
 echo "将发布 $tag（deb 版本 $version），提交 $(git log -1 --format='%h %s')"
 read -r -p "确认发布？[y/N] " ok
 [ "$ok" = y ] || die "已取消"
-git tag -a "$tag" -m "rime-ice-local $version"
+git tag -a "$tag" -m "rime-ice-for-ubuntu $version"
 git push origin "$tag"
 echo "已推送标签。查看进度: gh run watch，或打开仓库的 Actions 页面"

@@ -16,7 +16,7 @@ FCITX5_RIME_VERSION=5.0.11-1          # 插件只和这个版本的 fcitx5-rime 
 # ---------------------------------------------------------
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKG=rime-ice-local
+PKG=rime-ice-for-ubuntu
 SRC=$HERE/src
 OUTDIR=${OUTDIR:-$HERE/dist}
 COMMIT=${RIME_ICE_SHA:0:7}
@@ -46,7 +46,7 @@ MULTIARCH=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 mkdir -p "$OUTDIR"
 OUT=$OUTDIR/${PKG}_${VERSION}_${ARCH}.deb
 
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/rime-ice-local.XXXXXX")
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/rime-ice-for-ubuntu.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 DATA=$STAGE/usr/share/rime-data
 DOC=$STAGE/usr/share/doc/$PKG
@@ -70,7 +70,7 @@ python3 -I "$HERE/apply-local.py" "$DATA"
 # 3. 托盘图标（方案 B）
 python3 -I "$HERE/mkicons.py" b "$ICONS" svg >/dev/null
 
-# 3a. fcitx5-rime 插件：切换提示和托盘菜单显示“中/繁/英”，见 fcitx5-rime/rime-ice-local.patch
+# 3a. fcitx5-rime 插件：切换提示和托盘菜单显示“中/繁/英”，见 fcitx5-rime/rime-ice-for-ubuntu.patch
 mkdir -p "$STAGE/usr/lib/$MULTIARCH/fcitx5"
 "$HERE/fcitx5-rime/build.sh" "$STAGE/usr/lib/$MULTIARCH/fcitx5/rime.so" "$DOC/fcitx5-rime.copyright"
 
@@ -89,8 +89,8 @@ X-GNOME-AutoRestart=false
 X-GNOME-Autostart-Notify=false
 X-KDE-autostart-after=panel
 EOF
-cat > "$STAGE/usr/lib/environment.d/90-rime-ice-local.conf" <<'EOF'
-# rime-ice-local: 让 GTK/Qt/X11 程序使用 fcitx5
+cat > "$STAGE/usr/lib/environment.d/90-rime-ice-for-ubuntu.conf" <<'EOF'
+# rime-ice-for-ubuntu: 让 GTK/Qt/X11 程序使用 fcitx5
 GTK_IM_MODULE=fcitx
 QT_IM_MODULE=fcitx
 XMODIFIERS=@im=fcitx
@@ -153,7 +153,7 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
-    echo "rime-ice-local: 雾凇拼音已装到 /usr/share/rime-data。"
+    echo "rime-ice-for-ubuntu: 雾凇拼音已装到 /usr/share/rime-data。"
     echo "  在托盘菜单里对 Rime 选“重新部署”即可生效（首次约 20 秒）。"
     echo "  若 ~/.local/share/fcitx5/rime 里还有旧的雾凇副本，它会优先于系统版本。"
     echo "  首次安装请注销并重新登录，让开机自启和输入法环境变量生效。"
@@ -174,7 +174,8 @@ Maintainer: Local Build <root@localhost>
 Installed-Size: $SIZE_KB
 Depends: fcitx5, fcitx5-rime (= $FCITX5_RIME_VERSION), librime-plugin-lua, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4, fcitx5-frontend-qt5
 Recommends: fcitx5-config-qt
-Conflicts: fcitx5-pinyin, fcitx5-chinese-addons
+Conflicts: fcitx5-pinyin, fcitx5-chinese-addons, rime-ice-local
+Replaces: rime-ice-local
 Section: utils
 Priority: optional
 Homepage: https://github.com/iDvel/rime-ice

@@ -19,7 +19,7 @@ git ls-files -z --cached --others --exclude-standard |
                              grep "^[✓✗]" /tmp/install.log
     echo "== 冒烟测试";      scripts/install-test-deps.sh >/dev/null && tests/smoke.sh
     echo "== 卸载检查";      tests/package-check.sh remove 2>&1 | grep "^[✓✗]"
-    cp dist/rime-ice-local_*.deb dist/SHA256SUMS /out/
+    cp dist/rime-ice-for-ubuntu_*.deb dist/SHA256SUMS /out/
     chown -R '"$(id -u):$(id -g)"' /out
 '
 echo "通过，产物在 dist-ci/"
