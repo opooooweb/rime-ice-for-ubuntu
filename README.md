@@ -10,7 +10,7 @@
 - 托盘菜单里的图标用 symbolic 图标，跟随菜单文字颜色（浅色菜单里是深色，悬停也看得清）
 - 修过的 fcitx5 托盘模块：fcitx5“重新启动”后 GNOME 顶栏不会多出旧的托盘图标（见 `fcitx5/notificationitem.patch`）
 - 中/英每个窗口各自记，用快捷键切换。托盘菜单里改的选项、以及方案（托盘菜单或 F4 选的）对所有窗口一起生效；方案会记住，新窗口、重新部署和重启后都保持
-- 开机自启 fcitx5，并设置好输入法环境变量
+- 登录桌面时自动启动 fcitx5。全新安装的 Ubuntu 22.04 使用默认输入法配置时，无需手动设置环境变量。
 
 ## 安装
 
@@ -20,12 +20,30 @@
 sudo apt install ./rime-ice-for-ubuntu_*_amd64.deb
 ```
 
-装完在托盘菜单里选“重新启动”fcitx5；第一次安装请注销并重新登录。
+首次安装后请**注销并重新登录**。如果以前配置过输入法，或某些应用无法输入中文，建议先以当前用户运行 Ubuntu 的输入法配置命令，再注销并重新登录。
+
+```sh
+im-config -n fcitx5
+```
+
+升级后可在托盘菜单里选“重新启动”fcitx5 来加载新插件。
 
 - 只适用于 Ubuntu 22.04 amd64，依赖 `fcitx5-rime (= 5.0.11-1)` 和 `fcitx5-modules (= 5.0.14-1)`
 - 以前配置过 fcitx5 的用户，需要在 fcitx5 设置里删掉“键盘 - 英语(美国)”，只留 Rime
+- 若 GNOME 中的旧 IBus 输入源与 fcitx5 冲突，请在系统“设置 → 键盘 → 输入源”里移除该 IBus 输入源
 - 装过旧包名 `rime-ice-local` 的，先 `sudo apt remove rime-ice-local` 再安装（新包声明了替换旧包，但这条升级路径还没测过）
-- 卸载（`sudo apt remove rime-ice-for-ubuntu`）会恢复 fcitx5-rime、fcitx5-modules 和 rime-prelude 的原版文件
+
+### 登录与卸载
+
+`systemd --user`、X11 和 Wayland 登录脚本共用同一个环境变量生成器 `/usr/lib/systemd/user-environment-generators/90-rime-ice-for-ubuntu`。只有以下条件同时满足时，生成器才会提供 fcitx 环境变量：
+
+- 没有可读的 `~/.xinputrc`。已用 `im-config` 选择输入法的用户继续由它管理。
+- 系统没有 `/etc/X11/xinit/xinputrc`，或其中仅选择了 `default` 或 `fcitx5`。
+- `XMODIFIERS`、`GTK_IM_MODULE`、`QT_IM_MODULE` 和 `CLUTTER_IM_MODULE` 都为空。
+
+本包不再安装静态 `environment.d` 文件。`systemd --user` 会先处理 `~/.config/environment.d/` 和 `/etc/environment` 中的设置，再运行本包的生成器。如果用 `im-config -n ibus` 或 `im-config -n none` 切换了输入法，注销并重新登录后，本包也不会再向用户服务注入 fcitx 环境变量。
+
+执行 `sudo apt remove rime-ice-for-ubuntu` 会恢复 fcitx5-rime、fcitx5-modules 和 rime-prelude 的原版文件，并移除本包的自动启动项、默认输入法列表和生成器。保留在 `/etc` 下的两个登录脚本随即失效，无需 purge。请注销并重新登录以刷新当前会话的环境变量。你自己用 `im-config` 做的选择会保留。
 
 ## 本地构建
 
